@@ -1,0 +1,77 @@
+server:
+  port: 8084
+  shutdown: graceful
+
+spring:
+  application:
+    name: alert-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/alert_db}
+    username: ${DB_USER:devicemon}
+    password: ${DB_PASSWORD:devicemon}
+  flyway:
+    locations: ${FLYWAY_LOCATIONS:classpath:db/migration}
+  data:
+    web:
+      pageable:
+        serialization-mode: via-dto   # stable JSON for Page<T>
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:29092}
+    # Trace propagation through Kafka: producer writes "traceparent" into record headers,
+    # listener continues the trace. (Batch listeners are not observed; see metric storage.)
+    template:
+      observation-enabled: true
+    listener:
+      observation-enabled: true
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+        linger.ms: 5
+    consumer:
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Keys are fetched from the internal URL; the issuer is validated against the public one
+          # (the "iss" claim in tokens obtained by clients through http://localhost:8180).
+          issuer-uri: ${KEYCLOAK_ISSUER:http://localhost:8180/realms/devicemon}
+          jwk-set-uri: ${KEYCLOAK_JWKS:http://localhost:8180/realms/devicemon/protocol/openid-connect/certs}
+
+management:
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING_PROBABILITY:1.0}   # 1.0 locally; ~0.1 in production (or tail sampling in the collector)
+  otlp:
+    tracing:
+      endpoint: ${OTLP_TRACING_ENDPOINT:http://localhost:4318/v1/traces}
+  observations:
+    key-values:
+      service.namespace: devicemon
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+    persist-authorization: true   # keep the pasted token across page reloads
+    try-it-out-enabled: true
+
+common:
+  device-access:
+    enabled: true
+
+alerting:
+  evaluator-concurrency: 3   # <= partitions of metrics.raw.v1
